@@ -31,6 +31,23 @@ $cmdKey = "$regBase\shell\open\command"
 if (!(Test-Path $cmdKey)) { New-Item -Path $cmdKey -Force | Out-Null }
 Set-ItemProperty -Path $cmdKey -Name "(Default)" -Value "`"$BatPath`" `"%1`""
 
+# Download app icon from GitHub and create a styled desktop shortcut for this tool if not present yet
+$appIco = "$dir\clean_shortcut.ico"
+if (!(Test-Path $appIco)) {
+    try {
+        (New-Object System.Net.WebClient).DownloadFile("https://githubusercontent.com", $appIco)
+    } catch {}
+}
+$deskPath = [Environment]::GetFolderPath('Desktop')
+$selfLnk  = "$deskPath\Clean Desktop Shortcut.lnk"
+if ((Test-Path $appIco) -and !(Test-Path $selfLnk)) {
+    $wshInit = New-Object -ComObject WScript.Shell
+    $scInit  = $wshInit.CreateShortcut($selfLnk)
+    $scInit.TargetPath   = $BatPath
+    $scInit.IconLocation = $appIco
+    $scInit.Save()
+}
+
 # Auto-detect installed browsers
 $chromePath  = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $firefoxPath = @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -130,7 +147,7 @@ do {
                     $htmlWrap = "$env:TEMP\wrap_$stamp.html"
                     [System.IO.File]::WriteAllBytes($svgFile, $raw)
                     Set-Content -Path $htmlWrap -Value "<html><body style='margin:0;background:transparent;overflow:hidden'><img src='file:///$($svgFile -replace '\\','/')' style='width:128px;height:128px'></body></html>"
-                    Start-Process -FilePath $edgePath -ArgumentList "--headless","--disable-gpu","--default-background-color=00000000","--window-size=128,128","--screenshot=$pngFile","file:///$($htmlWrap -replace '\\','/')" -Wait -WindowStyle Hidden
+                    Start-Process -FilePath $edge -ArgumentList "--headless","--disable-gpu","--default-background-color=00000000","--window-size=128,128","--screenshot=$pngFile","file:///$($htmlWrap -replace '\\','/')" -Wait -WindowStyle Hidden
                 } else {
                     [System.IO.File]::WriteAllBytes($pngFile, $raw)
                 }
