@@ -1,5 +1,6 @@
 # Clean Desktop Shortcut Creator (Windows)
 
+<img src="clean_desktop_shortcut_creator.jpeg" width="96" alt="Clean Desktop Shortcut Icon" />
 Create clean, badge-free Windows desktop shortcuts for any website or self-hosted web app—directly from your browser in one click or via a standalone script.
 
 Created by **[git3smurf](https://github.com/git3smurf)**
