@@ -2,9 +2,11 @@
 
 Create clean, badge-free Windows desktop shortcuts for any website or self-hosted web app—directly from your browser in one click or via a standalone script.
 
-Created by **[git3smurf](https://github.com)**
+Created by **[git3smurf](https://github.com/git3smurf)**
 
 ## Why this tool?
+<img width="329" height="225" alt="clean desktop shortcut creator" src="https://github.com/user-attachments/assets/b52abdd2-48c1-448a-8bec-7516458e3e5a" />
+
 When you use Google Chrome's built-in *"Create shortcut"* feature, Chrome permanently stamps a small Chrome logo badge onto the bottom-right corner of the icon. 
 
 This hybrid Batch/PowerShell tool bypasses that limitation completely:
