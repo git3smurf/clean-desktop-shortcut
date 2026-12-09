@@ -3,11 +3,11 @@
 cls
 :: ============================================================================
 :: Clean Desktop Shortcut Creator for Windows (No Chrome/Browser Badge)
-:: Created by git3smurf
+:: Created by git3smurf (https://github.com/git3smurf)
 :: ============================================================================
 setlocal
 set "PS1=%TEMP%\create_clean_shortcut.ps1"
-more +15 "%~f0" > "%PS1%"
+more +14 "%~f0" > "%PS1%"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" "%~f0" "%~1"
 del "%PS1%" >nul 2>&1
 @popd
@@ -25,17 +25,14 @@ $DefaultDomain = ""
 $dir = "$env:LOCALAPPDATA\CleanShortcuts\Icons"
 if (!(Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
 
-# Register custom protocol handler for browser bookmarklet integration (silent, no admin needed)
-try {
-    $regBase = "HKCU:\Software\Classes\snelkoppeling"
-    if (!(Test-Path $regBase)) {
-        New-Item -Path $regBase -Force | Out-Null
-        Set-ItemProperty -Path $regBase -Name "(Default)" -Value "URL:Clean Shortcut Protocol"
-        Set-ItemProperty -Path $regBase -Name "URL Protocol" -Value ""
-        New-Item -Path "$regBase\shell\open\command" -Force | Out-Null
-        Set-ItemProperty -Path "$regBase\shell\open\command" -Name "(Default)" -Value "`"$BatPath`" `"%1`""
-    }
-} catch {}
+# Register custom protocol handler (snelkoppeling://) for 1-click browser bookmarklet support (no admin required)
+$regBase = "HKCU:\Software\Classes\snelkoppeling"
+if (!(Test-Path $regBase)) { New-Item -Path $regBase -Force | Out-Null }
+Set-ItemProperty -Path $regBase -Name "(Default)" -Value "URL:Clean Shortcut Protocol"
+Set-ItemProperty -Path $regBase -Name "URL Protocol" -Value ""
+$cmdKey = "$regBase\shell\open\command"
+if (!(Test-Path $cmdKey)) { New-Item -Path $cmdKey -Force | Out-Null }
+Set-ItemProperty -Path $cmdKey -Name "(Default)" -Value "`"$BatPath`" `"%1`""
 
 # Download app icon from GitHub and create a styled desktop shortcut for this tool if not present yet
 $appIco = "$dir\clean_shortcut.ico"
@@ -55,53 +52,58 @@ if ((Test-Path $appIco) -and !(Test-Path $selfLnk)) {
     $scInit.Save()
 }
 
-# Detect available browsers and Edge executable (used for SVG rendering)
-$chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LocalAppData\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-$ff     = @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-$edge   = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+# Auto-detect installed browsers
+$chromePath  = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$firefoxPath = @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$edgePath    = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 
-$edgePath = $edge
-if (-not $chrome) { $chrome = $edge }
-if (-not $ff)     { $ff = $edge }
+do {
+    Write-Host "--------------------------------------------------" -ForegroundColor DarkGray
+    $preUrl = ""
+    $preName = ""
 
-$Host.UI.RawUI.WindowTitle = "Clean Desktop Shortcut"
-
-while ($true) {
-    Clear-Host
-    Write-Host "=================================================================" -ForegroundColor DarkCyan
-    Write-Host "   CLEAN DESKTOP SHORTCUT CREATOR" -ForegroundColor Cyan
-    Write-Host "   Creates native .lnk shortcuts without browser icon badges" -ForegroundColor Gray
-    Write-Host "=================================================================" -ForegroundColor DarkCyan
-    Write-Host ""
-
-    $name = Read-Host "Shortcut name"
-    if ([string]::IsNullOrWhiteSpace($name)) { break }
-
-    if (-not [string]::IsNullOrWhiteSpace($ArgUrl)) {
-        $rawUrl = $ArgUrl -replace '^snelkoppeling://', ''
-        $rawUrl = [uri]::UnescapeDataString($rawUrl).TrimEnd('/')
-        Write-Host "Website URL (from browser): $rawUrl" -ForegroundColor Green
+    if ($ArgUrl -match '^snelkoppeling://') {
+        $rawPayload = [Uri]::UnescapeDataString(($ArgUrl -replace '^snelkoppeling://','').TrimEnd('/'))
+        if ($rawPayload -match '\|') {
+            $parts = $rawPayload.Split('|', 2)
+            $preUrl = $parts[0]
+            $preName = $parts[1]
+        } else {
+            $preUrl = $rawPayload
+        }
         $ArgUrl = ""
-    } else {
-        $prompt = if ($DefaultDomain) { "Website URL or subdomain (e.g. app -> app.$DefaultDomain)" } else { "Website URL (e.g. github.com)" }
-        $rawUrl = Read-Host $prompt
-    }
-    if ([string]::IsNullOrWhiteSpace($rawUrl)) { break }
-
-    $rawUrl = $rawUrl.Trim()
-    if ($rawUrl -match '^https?://') {
-        $url = $rawUrl
-    } elseif ($DefaultDomain -and ($rawUrl -notmatch '\.')) {
-        $url = "https://$rawUrl.$DefaultDomain"
-    } else {
-        $url = "https://$rawUrl"
     }
 
-    $bChoice = Read-Host "Browser: [Enter] = Chrome  |  f = Firefox  |  e = Edge"
-    switch ($bChoice.ToLower()) {
-        'f' { $exe = $ff;     $bName = "Firefox" }
-        'e' { $exe = $edge;   $bName = "Edge" }
-        default { $exe = $chrome; $bName = "Chrome" }
+    if ($preUrl) {
+        Write-Host "Received from browser: $preUrl" -ForegroundColor Magenta
+        $nameInput = Read-Host "Shortcut name [Enter = $preName]"
+        if ([string]::IsNullOrWhiteSpace($nameInput)) { $name = $preName } else { $name = $nameInput }
+        $url = $preUrl
+    } else {
+        $name = Read-Host "Shortcut name"
+        $promptText = if ($DefaultDomain) { "URL (e.g. github.com) OR subdomain (for .$DefaultDomain)" } else { "Website URL (e.g. github.com)" }
+        $inputUrl = (Read-Host $promptText).Trim()
+
+        if ($inputUrl -match '^https?://') {
+            $url = $inputUrl.TrimEnd('/')
+        } elseif ($inputUrl -match '\.' -or [string]::IsNullOrWhiteSpace($DefaultDomain)) {
+            $url = "https://$($inputUrl.TrimEnd('/'))"
+        } else {
+            $url = "https://$inputUrl.$DefaultDomain"
+        }
+    }
+
+    $br = Read-Host "Browser: [Enter] = Chrome  |  f = Firefox  |  e = Edge"
+    if ($br -eq 'f' -and $firefoxPath) {
+        $exe = $firefoxPath; $bName = 'Firefox'
+    } elseif ($br -eq 'e' -and $edgePath) {
+        $exe = $edgePath; $bName = 'Edge'
+    } elseif ($chromePath) {
+        $exe = $chromePath; $bName = 'Chrome'
+    } elseif ($edgePath) {
+        $exe = $edgePath; $bName = 'Edge'
+    } else {
+        Write-Host "No supported browser found!" -ForegroundColor Red; break
     }
 
     Write-Host "[1/3] Target set: $url (opens in $bName)" -ForegroundColor Cyan
@@ -120,9 +122,9 @@ while ($true) {
 
         $baseUrl = "$($uriObj.Scheme)://$($uriObj.Authority)"
         $candidates = @()
-        $matches = [regex]::Matches($html, '<link[^>]+rel=[''"][^''"]*icon[^''"]*[''"][^>]*>', 'IgnoreCase')
+        $matches = [regex]::Matches($html, '<link[^>]+rel=["''][^"'']*icon[^"'']*["''][^>]*>', 'IgnoreCase')
         foreach ($m in $matches) {
-            if ($m.Value -match 'href=[''"]([^''"]+)[''"]') {
+            if ($m.Value -match 'href=["'']([^"'']+)["'']') {
                 $href = $Matches[1]
                 if ($href -match '^https?://') { $candidates += $href }
                 elseif ($href.StartsWith('//')) { $candidates += "https:$href" }
@@ -136,7 +138,7 @@ while ($true) {
         $success = $false
         foreach ($c in $candidates) {
             try {
-                Write-Host "      -> Trying icon: $c" -ForegroundColor DarkCyan
+                Write-Host "      -> Found icon URL: $c" -ForegroundColor DarkCyan
                 $raw = $wc.DownloadData($c)
                 if ($raw.Length -lt 50) { continue }
 
@@ -144,6 +146,8 @@ while ($true) {
                 $pngFile = "$env:TEMP\icon_$stamp.png"
 
                 if ($isSvg) {
+                    if (-not $edgePath) { continue }
+                    Write-Host "      -> SVG detected! Rendering crisp transparent PNG via headless Edge..." -ForegroundColor DarkCyan
                     $svgFile = "$env:TEMP\icon_$stamp.svg"
                     $htmlWrap = "$env:TEMP\wrap_$stamp.html"
                     [System.IO.File]::WriteAllBytes($svgFile, $raw)
@@ -155,7 +159,7 @@ while ($true) {
 
                 $bmp = [System.Drawing.Bitmap]::FromFile($pngFile)
                 $res = New-Object System.Drawing.Bitmap(128, 128)
-                $g   = [System.Drawing.Graphics]::FromImage($res)
+                $g = [System.Drawing.Graphics]::FromImage($res)
                 $g.InterpolationMode = 'HighQualityBicubic'
                 $g.DrawImage($bmp, 0, 0, 128, 128)
                 $g.Dispose(); $bmp.Dispose()
@@ -183,9 +187,9 @@ while ($true) {
     }
 
     Write-Host "[3/3] Creating desktop shortcut '$name'..." -ForegroundColor Cyan
-    $wsh = New-Object -ComObject WScript.Shell
+    $wsh  = New-Object -ComObject WScript.Shell
     $desk = [Environment]::GetFolderPath('Desktop')
-    $lnk = $wsh.CreateShortcut("$desk\$name.lnk")
+    $lnk  = $wsh.CreateShortcut("$desk\$name.lnk")
     $lnk.TargetPath   = $exe
     $lnk.Arguments    = $url
     $lnk.IconLocation = $ico
@@ -193,5 +197,4 @@ while ($true) {
 
     Write-Host "DONE! '$name' has been placed on your desktop." -ForegroundColor Green
     $again = Read-Host "Create another shortcut? (y = yes / Enter = exit)"
-    if ($again.ToLower() -ne 'y') { break }
-}
+} while ($again -eq 'y')
