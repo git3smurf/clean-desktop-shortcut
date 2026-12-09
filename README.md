@@ -21,7 +21,7 @@ This hybrid Batch/PowerShell tool bypasses that limitation completely:
 
 ### 1. Download & Initialize
 1. Download `Create-CleanShortcut.bat` and place it in a permanent folder (e.g., `%LOCALAPPDATA%\CleanShortcuts\`).
-2. **Double-click `Create-CleanShortcut.bat` once** to register the custom `snelkoppeling://` URL protocol in your Windows user registry (no administrator rights needed).
+2. **Double-click `Create-CleanShortcut.bat` once** to register the custom `snelkoppeling://` URL protocol in your Windows user registry (no administrator rights needed) and automatically create a styled **Clean Desktop Shortcut** icon on your desktop.
 
 ### 2. Add the 1-Click Browser Button (Optional)
 1. Show your bookmarks bar in Chrome/Edge (`Ctrl + Shift + B`).
