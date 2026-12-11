@@ -13,7 +13,7 @@ When you use Google Chrome's built-in *"Create shortcut"* feature, Chrome perman
 This hybrid Batch/PowerShell tool bypasses that limitation completely:
 * **No Browser Badges:** Fetches the original high-resolution icon directly from the target website and wraps it into a crisp, transparent 32-bit `.ico` file.
 * **Full JavaScript & Modern Format Support:** Renders pages via built-in headless Microsoft Edge (`--dump-dom`) to capture JavaScript-injected favicons (like TrueNAS SCALE or EdgeSwitch), and cleanly converts `.svg`, `.webp`, and multi-layer `.ico` files into transparent PNGs.
-* **Smart Homelab Fallback Chain:** If a legacy interface (such as IPMI or BMC) lacks a standard favicon, the script automatically scans in-page login logos and falls back to an optional keyword search across open-source homelab icon libraries ([Selfh.st Icons](https://github.com) & [Dashboard Icons](https://github.com)).
+* **Smart Homelab Fallback Chain:** If a legacy interface (such as IPMI or BMC) lacks a standard favicon, the script automatically scans in-page login logos and falls back to an optional keyword search across open-source homelab icon libraries ([Selfh.st Icons](https://github.com/selfhst/icons) & [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons)).
 * **Self-Signed SSL Support:** Uses native Windows `curl.exe` to reliably fetch icons from local servers and reverse proxies using self-signed certificates.
 * **1-Click Browser Bookmarklet:** Trigger the script directly from your Chrome, Edge, or Firefox bookmarks bar—automatically passing the active tab's exact URL (including deep paths) and page title.
 * **Multi-Browser Choice:** Choose whether each shortcut opens in **Chrome**, **Firefox**, or **Edge**.
