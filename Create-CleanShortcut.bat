@@ -15,12 +15,26 @@ exit /b
 
 param([string]$BatPath, [string]$ArgUrl)
 
-Add-Type -AssemblyName System.Drawing
-[Net.ServicePointManager]::ServerCertificateValidationCallback = {$true}
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-
 # Optional: Set your own default domain here for quick subdomain shortcuts (leave empty for public use)
 $DefaultDomain = ""
+
+function Get-AppContent($targetUrl, [switch]$AsBytes) {
+    $tmp = "$env:TEMP\dl_$(Get-Random).tmp"
+    & curl.exe -s -k -L -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" --max-time 10 "$targetUrl" -o "$tmp"
+    if (!(Test-Path $tmp) -or (Get-Item $tmp).Length -eq 0) {
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+        throw "Could not connect to $targetUrl"
+    }
+    if ($AsBytes) {
+        $bytes = [IO.File]::ReadAllBytes($tmp)
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+        return $bytes
+    } else {
+        $txt = [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8)
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+        return @{ Content = $txt }
+    }
+}
 
 $dir = "$env:LOCALAPPDATA\CleanShortcuts\Icons"
 if (!(Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
@@ -34,29 +48,35 @@ $cmdKey = "$regBase\shell\open\command"
 if (!(Test-Path $cmdKey)) { New-Item -Path $cmdKey -Force | Out-Null }
 Set-ItemProperty -Path $cmdKey -Name "(Default)" -Value "`"$BatPath`" `"%1`""
 
-# Download app icon from GitHub and create a styled desktop shortcut for this tool if not present yet
-$appIco = "$dir\clean_shortcut.ico"
+# Download app icon from GitHub (or copy local) and create a styled desktop shortcut if not present yet
+$appIco   = "$dir\clean_shortcut.ico"
+$localIco = Join-Path (Split-Path $BatPath -Parent) "clean_shortcut.ico"
 if (!(Test-Path $appIco)) {
-    try {
-        $icoUrl = 'https://' + 'raw.' + 'githubusercontent.com/git3smurf/clean-desktop-shortcut/main/clean_shortcut.ico'
-        (New-Object System.Net.WebClient).DownloadFile($icoUrl, $appIco)
-    } catch {}
+    if (Test-Path $localIco) {
+        Copy-Item $localIco $appIco -Force
+    } else {
+        try {
+            $icoUrl = 'https://' + 'raw.' + 'githubusercontent.com/git3smurf/clean-desktop-shortcut/main/clean_shortcut.ico'
+            [IO.File]::WriteAllBytes($appIco, (Get-AppContent -targetUrl $icoUrl -AsBytes))
+        } catch {}
+    }
 }
 $deskPath = [Environment]::GetFolderPath('Desktop')
 $selfLnk  = "$deskPath\Clean Desktop Shortcut.lnk"
 if ((Test-Path $appIco) -and !(Test-Path $selfLnk)) {
     $wshInit = New-Object -ComObject WScript.Shell
     $scInit  = $wshInit.CreateShortcut($selfLnk)
-    $scInit.TargetPath   = $BatPath
-    $scInit.IconLocation = $appIco
+    $scInit.TargetPath       = $BatPath
+    $scInit.WorkingDirectory = Split-Path $BatPath -Parent
+    $scInit.IconLocation     = "$appIco,0"
     $scInit.Save()
+    Start-Process "ie4uinit.exe" -ArgumentList "-show" -WindowStyle Hidden
 }
 
 # Auto-detect installed browsers
 $chromePath  = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $firefoxPath = @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $edgePath    = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-
 do {
     Write-Host "--------------------------------------------------" -ForegroundColor DarkGray
     $preUrl = ""
@@ -78,9 +98,11 @@ do {
         Write-Host "Received from browser: $preUrl" -ForegroundColor Magenta
         $nameInput = Read-Host "Shortcut name [Enter = $preName]"
         if ([string]::IsNullOrWhiteSpace($nameInput)) { $name = $preName } else { $name = $nameInput }
+        $icoHint = (Read-Host "Icon search keyword (e.g. unifi, proxmox) [Enter = auto]").Trim()
         $url = $preUrl
     } else {
         $name = Read-Host "Shortcut name"
+        $icoHint = (Read-Host "Icon search keyword (e.g. unifi, proxmox) [Enter = auto]").Trim()
         $promptText = if ($DefaultDomain) { "URL (e.g. github.com) OR subdomain (for .$DefaultDomain)" } else { "Website URL (e.g. github.com)" }
         $inputUrl = (Read-Host $promptText).Trim()
 
@@ -92,6 +114,9 @@ do {
             $url = "https://$inputUrl.$DefaultDomain"
         }
     }
+
+    $name = ($name -replace '[\\/:*?"<>|]', '-').Trim()
+    if ([string]::IsNullOrWhiteSpace($name)) { $name = "Web Shortcut" }
 
     $br = Read-Host "Browser: [Enter] = Chrome  |  f = Firefox  |  e = Edge"
     if ($br -eq 'f' -and $firefoxPath) {
@@ -116,16 +141,18 @@ do {
 
     Write-Host "[2/3] Fetching original website icon..." -ForegroundColor Cyan
     try {
-        $wc = New-Object System.Net.WebClient
-        $wc.Headers.Add('User-Agent','Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
-        $html = $wc.DownloadString($url)
+        # Render page via headless Edge so JavaScript-injected favicons are captured too
+        $renderedHtml = if ($edgePath) { & $edgePath --headless --disable-gpu --log-level=3 --ignore-certificate-errors --dump-dom "$url" 2>$null } else { $null }
+        $html = if ($renderedHtml) { $renderedHtml -join "`n" } else { (Get-AppContent -targetUrl $url).Content }
 
         $baseUrl = "$($uriObj.Scheme)://$($uriObj.Authority)"
         $candidates = @()
-        $matches = [regex]::Matches($html, '<link[^>]+rel=["''][^"'']*icon[^"'']*["''][^>]*>', 'IgnoreCase')
-        foreach ($m in $matches) {
+
+        # 1. Standard favicons (<link rel="icon">)
+        foreach ($m in [regex]::Matches($html, '<link[^>]+rel=["''][^"'']*icon[^"'']*["''][^>]*>', 'IgnoreCase')) {
             if ($m.Value -match 'href=["'']([^"'']+)["'']') {
                 $href = $Matches[1]
+                if ($href -match 'safari-pinned-tab|mask-icon') { continue }
                 if ($href -match '^https?://') { $candidates += $href }
                 elseif ($href.StartsWith('//')) { $candidates += "https:$href" }
                 elseif ($href.StartsWith('/')) { $candidates += "$baseUrl$href" }
@@ -133,46 +160,64 @@ do {
             }
         }
         $candidates += "$baseUrl/favicon.ico"
-        $candidates = $candidates | Select-Object -Unique
+
+        # 2. Fallback: in-page logo images (for IPMI / legacy login pages, ignoring alert icons)
+        foreach ($m in [regex]::Matches($html, '<img[^>]+src=["'']([^"'']+(?:logo|brand|icon)[^"'']*)["'']', 'IgnoreCase')) {
+            $src = $m.Groups[1].Value -replace '^\.\./', '/'
+            if ($src -match 'alert|warning|error|close|spinner|loading') { continue }
+            if ($src -match '^https?://') { $candidates += $src }
+            elseif ($src.StartsWith('/')) { $candidates += "$baseUrl$src" }
+            else { $candidates += "$baseUrl/$src" }
+        }
+
+        # 3. Last resort: homelab icon databases (manual keyword first, then shortcut name keywords)
+        $db1 = "https://cdn.jsdelivr" + ".net/gh/selfhst/icons/png/"
+        $db2 = "https://cdn.jsdelivr" + ".net/gh/homarr-labs/dashboard-icons/png/"
+        $keywords = @()
+        if ($icoHint) { $keywords += ($icoHint.ToLower() -replace '\s+','-') }
+        $keywords += @($name.ToLower() -split '[^a-z0-9]+' | Where-Object { $_.Length -ge 3 })
+        if ($keywords -contains 'ipmi' -or $keywords -contains 'ssm') { $keywords += 'supermicro' }
+        if ($keywords -contains 'pve' -or $keywords -contains 'pbs')  { $keywords += 'proxmox' }
+        foreach ($kw in ($keywords | Select-Object -Unique)) {
+            $candidates += "$db1$kw.png"
+            $candidates += "$db2$kw.png"
+        }
 
         $success = $false
-        foreach ($c in $candidates) {
+        foreach ($c in ($candidates | Select-Object -Unique)) {
             try {
-                Write-Host "      -> Found icon URL: $c" -ForegroundColor DarkCyan
-                $raw = $wc.DownloadData($c)
+                Write-Host "      -> Trying icon URL: $c" -ForegroundColor DarkCyan
+                $raw = Get-AppContent -targetUrl $c -AsBytes
                 if ($raw.Length -lt 50) { continue }
-
-                $isSvg = ($c -match '\.svg') -or ([System.Text.Encoding]::UTF8.GetString($raw, 0, [Math]::Min(200, $raw.Length)) -match '<svg')
-                $pngFile = "$env:TEMP\icon_$stamp.png"
-
-                if ($isSvg) {
-                    if (-not $edgePath) { continue }
-                    Write-Host "      -> SVG detected! Rendering crisp transparent PNG via headless Edge..." -ForegroundColor DarkCyan
-                    $svgFile = "$env:TEMP\icon_$stamp.svg"
-                    $htmlWrap = "$env:TEMP\wrap_$stamp.html"
-                    [System.IO.File]::WriteAllBytes($svgFile, $raw)
-                    Set-Content -Path $htmlWrap -Value "<html><body style='margin:0;background:transparent;overflow:hidden'><img src='file:///$($svgFile -replace '\\','/')' style='width:128px;height:128px'></body></html>"
-                    Start-Process -FilePath $edgePath -ArgumentList "--headless","--disable-gpu","--default-background-color=00000000","--window-size=128,128","--screenshot=$pngFile","file:///$($htmlWrap -replace '\\','/')" -Wait -WindowStyle Hidden
-                } else {
-                    [System.IO.File]::WriteAllBytes($pngFile, $raw)
+                $headStr = [Text.Encoding]::UTF8.GetString($raw, 0, [Math]::Min(100, $raw.Length))
+                if ($headStr -match '<!DOCTYPE|<html') {
+                    Write-Host "      -> Skipped (HTML page returned instead of image)" -ForegroundColor DarkGray
+                    continue
                 }
 
-                $bmp = [System.Drawing.Bitmap]::FromFile($pngFile)
-                $res = New-Object System.Drawing.Bitmap(128, 128)
-                $g = [System.Drawing.Graphics]::FromImage($res)
-                $g.InterpolationMode = 'HighQualityBicubic'
-                $g.DrawImage($bmp, 0, 0, 128, 128)
-                $g.Dispose(); $bmp.Dispose()
+                if (-not $edgePath) { continue }
+                $ext = ".ico"
+                if ($c -match '\.(svg|webp|ico|jpg|jpeg|gif|png)(\?|$)') { $ext = ".$($Matches[1])" }
+                elseif ($headStr -match '<svg') { $ext = ".svg" }
 
-                $msPng = New-Object System.IO.MemoryStream
-                $res.Save($msPng, [System.Drawing.Imaging.ImageFormat]::Png)
-                $pngBytes = $msPng.ToArray()
-                $res.Dispose()
+                $rawFile  = "$env:TEMP\raw_$stamp$ext"
+                $htmlWrap = "$env:TEMP\wrap_$stamp.html"
+                $pngFile  = "$env:TEMP\icon_$stamp.png"
+                [IO.File]::WriteAllBytes($rawFile, $raw)
 
-                $hdr = [byte[]](0,0, 1,0, 1,0, 128,128,0,0, 1,0, 32,0)
-                $lenBytes = [BitConverter]::GetBytes([int]$pngBytes.Length)
-                $offBytes = [BitConverter]::GetBytes([int]22)
-                [System.IO.File]::WriteAllBytes($icoFile, ($hdr + $lenBytes + $offBytes + $pngBytes))
+                Set-Content -Path $htmlWrap -Value "<html><body style='margin:0;background:transparent;overflow:hidden'><img src='file:///$($rawFile -replace '\\','/')' onerror='this.remove()' style='width:128px;height:128px;object-fit:contain'></body></html>"
+                Start-Process -FilePath $edgePath -ArgumentList "--headless","--disable-gpu","--log-level=3","--default-background-color=00000000","--window-size=128,128","--screenshot=$pngFile","file:///$($htmlWrap -replace '\\','/')" -Wait -WindowStyle Hidden
+
+                if (!(Test-Path $pngFile)) { continue }
+                $pngBytes = [IO.File]::ReadAllBytes($pngFile)
+                Remove-Item $rawFile, $htmlWrap, $pngFile -Force -ErrorAction SilentlyContinue
+
+                if ($pngBytes.Length -lt 450) {
+                    Write-Host "      -> Skipped (no visible icon rendered)" -ForegroundColor DarkGray
+                    continue
+                }
+
+                [IO.File]::WriteAllBytes($icoFile, ([byte[]](0,0,1,0,1,0,128,128,0,0,1,0,32,0) + [BitConverter]::GetBytes([int]$pngBytes.Length) + [BitConverter]::GetBytes([int]22) + $pngBytes))
 
                 $ico = $icoFile
                 $success = $true
@@ -188,8 +233,7 @@ do {
 
     Write-Host "[3/3] Creating desktop shortcut '$name'..." -ForegroundColor Cyan
     $wsh  = New-Object -ComObject WScript.Shell
-    $desk = [Environment]::GetFolderPath('Desktop')
-    $lnk  = $wsh.CreateShortcut("$desk\$name.lnk")
+    $lnk  = $wsh.CreateShortcut("$deskPath\$name.lnk")
     $lnk.TargetPath   = $exe
     $lnk.Arguments    = $url
     $lnk.IconLocation = $ico
