@@ -56,7 +56,7 @@ if (!(Test-Path $appIco)) {
         Copy-Item $localIco $appIco -Force
     } else {
         try {
-            $icoUrl = 'https://' + 'raw.' + 'githubusercontent.com/git3smurf/clean-desktop-shortcut/main/clean_shortcut.ico'
+            $icoUrl = 'https://' + 'raw.githubusercontent' + '.com/git3smurf/clean-desktop-shortcut/main/clean_shortcut.ico'
             [IO.File]::WriteAllBytes($appIco, (Get-AppContent -targetUrl $icoUrl -AsBytes))
         } catch {}
     }
@@ -148,7 +148,7 @@ do {
         $baseUrl = "$($uriObj.Scheme)://$($uriObj.Authority)"
         $candidates = @()
 
-        # 1. Standard favicons (<link rel="icon">)
+        # 1. Standard favicons (<link rel="icon">) & common self-hosted UI paths
         foreach ($m in [regex]::Matches($html, '<link[^>]+rel=["''][^"'']*icon[^"'']*["''][^>]*>', 'IgnoreCase')) {
             if ($m.Value -match 'href=["'']([^"'']+)["'']') {
                 $href = $Matches[1]
@@ -160,6 +160,8 @@ do {
             }
         }
         $candidates += "$baseUrl/favicon.ico"
+        $candidates += "$baseUrl/ui/assets/favicons/apple-touch-icon.png"
+        $candidates += "$baseUrl/ui/favicon.ico"
 
         # 2. Fallback: in-page logo images (for IPMI / legacy login pages, ignoring alert icons)
         foreach ($m in [regex]::Matches($html, '<img[^>]+src=["'']([^"'']+(?:logo|brand|icon)[^"'']*)["'']', 'IgnoreCase')) {
